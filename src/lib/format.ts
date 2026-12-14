@@ -2,10 +2,19 @@ import type { Medicamento } from "../types/medicamento";
 
 export function composicionMedicamento(medicamento: Medicamento): string {
   if (medicamento.componentes.length > 0) {
+    const sinEspacios = (valor: string) => valor.toLowerCase().replace(/\s+/g, "");
     return medicamento.componentes
-      .map((componente) =>
-        `${componente.nombreFarmaco} ${componente.concentracion}`.trim(),
-      )
+      .map((componente) => {
+        const nombre = componente.nombreFarmaco.trim();
+        const concentracion = componente.concentracion.trim();
+        if (!concentracion) {
+          return nombre;
+        }
+        if (sinEspacios(nombre).includes(sinEspacios(concentracion))) {
+          return nombre;
+        }
+        return `${nombre} ${concentracion}`;
+      })
       .join(" + ");
   }
   return [medicamento.principioActivo, medicamento.concentracion]

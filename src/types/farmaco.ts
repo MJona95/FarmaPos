@@ -1,8 +1,10 @@
 export interface Farmaco {
   id: number;
   nombre: string;
+  nombreBase: string | null;
   concentracionReferencia: string | null;
   descripcion: string | null;
+  sinonimos: string | null;
   activo: boolean;
   createdAt: string;
   updatedAt: string;
@@ -10,8 +12,10 @@ export interface Farmaco {
 
 export interface FarmacoInput {
   nombre: string;
+  nombreBase?: string | null;
   concentracionReferencia?: string | null;
   descripcion?: string | null;
+  sinonimos?: string | null;
   activo?: boolean | null;
 }
 

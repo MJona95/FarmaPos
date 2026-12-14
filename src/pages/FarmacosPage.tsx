@@ -18,15 +18,17 @@ import {
 import type { Farmaco, FarmacoInput } from "../types/farmaco";
 
 interface FormState {
-  nombre: string;
+  nombreBase: string;
   concentracionReferencia: string;
+  sinonimos: string;
   descripcion: string;
   activo: boolean;
 }
 
 const EMPTY_FORM: FormState = {
-  nombre: "",
+  nombreBase: "",
   concentracionReferencia: "",
+  sinonimos: "",
   descripcion: "",
   activo: true,
 };
@@ -65,8 +67,9 @@ export function FarmacosPage() {
   const abrirEdicion = (farmaco: Farmaco) => {
     setEditing(farmaco);
     setForm({
-      nombre: farmaco.nombre,
+      nombreBase: farmaco.nombreBase ?? farmaco.nombre,
       concentracionReferencia: farmaco.concentracionReferencia ?? "",
+      sinonimos: farmaco.sinonimos ?? "",
       descripcion: farmaco.descripcion ?? "",
       activo: farmaco.activo,
     });
@@ -74,14 +77,21 @@ export function FarmacosPage() {
   };
 
   const guardar = async () => {
-    if (!form.nombre.trim()) {
-      notify("El nombre del fármaco es obligatorio", "error");
+    const nombreBase = form.nombreBase.trim();
+    if (!nombreBase) {
+      notify("El principio activo es obligatorio", "error");
       return;
     }
 
+    const nombre = [nombreBase, form.concentracionReferencia.trim()]
+      .filter(Boolean)
+      .join(" ");
+
     const input: FarmacoInput = {
-      nombre: form.nombre.trim(),
+      nombre,
+      nombreBase,
       concentracionReferencia: form.concentracionReferencia.trim() || null,
+      sinonimos: form.sinonimos.trim() || null,
       descripcion: form.descripcion.trim() || null,
       activo: form.activo,
     };
@@ -110,7 +120,7 @@ export function FarmacosPage() {
         <div>
           <h1 className="page-title">Fármacos</h1>
           <p className="page-subtitle">
-            Catálogo de principios activos y su concentración de referencia.
+            Catálogo de principios activos y sus variantes de concentración.
           </p>
         </div>
         <Button icon={<Plus size={16} />} onClick={abrirNuevo}>
@@ -124,7 +134,7 @@ export function FarmacosPage() {
           <div className="row">
             <Input
               name="busqueda"
-              placeholder="Buscar fármaco"
+              placeholder="Buscar fármaco o sinónimo"
               value={busqueda}
               onChange={(event) => setBusqueda(event.target.value)}
               onKeyDown={(event) => {
@@ -158,8 +168,9 @@ export function FarmacosPage() {
             <thead>
               <tr>
                 <th>Fármaco</th>
-                <th>Concentración de referencia</th>
-                <th>Descripción</th>
+                <th>Principio activo</th>
+                <th>Concentración</th>
+                <th>Sinónimos</th>
                 <th>Estado</th>
                 <th />
               </tr>
@@ -168,8 +179,9 @@ export function FarmacosPage() {
               {farmacos.map((farmaco) => (
                 <tr key={farmaco.id}>
                   <td style={{ fontWeight: 600 }}>{farmaco.nombre}</td>
+                  <td>{farmaco.nombreBase ?? "—"}</td>
                   <td>{farmaco.concentracionReferencia ?? "—"}</td>
-                  <td className="muted">{farmaco.descripcion ?? "—"}</td>
+                  <td className="muted">{farmaco.sinonimos ?? "—"}</td>
                   <td>
                     <Badge tone={farmaco.activo ? "success" : "neutral"}>
                       {farmaco.activo ? "activo" : "inactivo"}
@@ -209,12 +221,13 @@ export function FarmacosPage() {
       >
         <div className="grid" style={{ gap: 12 }}>
           <Input
-            label="Nombre"
-            value={form.nombre}
+            label="Principio activo"
+            value={form.nombreBase}
             onChange={(event) =>
-              setForm({ ...form, nombre: event.target.value })
+              setForm({ ...form, nombreBase: event.target.value })
             }
             placeholder="Ej. Paracetamol"
+            hint="El nombre del fármaco se genera con el principio activo y la concentración."
           />
           <Input
             label="Concentración de referencia"
@@ -223,7 +236,16 @@ export function FarmacosPage() {
               setForm({ ...form, concentracionReferencia: event.target.value })
             }
             placeholder="Ej. 500 mg"
-            hint="Se usa como valor sugerido al agregar el fármaco a un producto."
+            hint="Se precarga en el producto; puedes usar varias concentraciones del mismo principio activo."
+          />
+          <Input
+            label="Sinónimos"
+            value={form.sinonimos}
+            onChange={(event) =>
+              setForm({ ...form, sinonimos: event.target.value })
+            }
+            placeholder="Ej. Acetaminofén"
+            hint="Permiten encontrar este fármaco al buscar por otro nombre."
           />
           <Input
             label="Descripción"

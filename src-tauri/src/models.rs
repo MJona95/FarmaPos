@@ -87,8 +87,10 @@ pub struct MedicamentoInput {
 pub struct Farmaco {
     pub id: i64,
     pub nombre: String,
+    pub nombre_base: Option<String>,
     pub concentracion_referencia: Option<String>,
     pub descripcion: Option<String>,
+    pub sinonimos: Option<String>,
     pub activo: bool,
     pub created_at: String,
     pub updated_at: String,
@@ -98,8 +100,10 @@ pub struct Farmaco {
 #[serde(rename_all = "camelCase")]
 pub struct FarmacoInput {
     pub nombre: String,
+    pub nombre_base: Option<String>,
     pub concentracion_referencia: Option<String>,
     pub descripcion: Option<String>,
+    pub sinonimos: Option<String>,
     pub activo: Option<bool>,
 }
 

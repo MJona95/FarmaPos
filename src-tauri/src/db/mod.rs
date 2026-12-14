@@ -42,6 +42,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "005_farmacos",
         include_str!("../../migrations/005_farmacos.sql"),
     ),
+    (
+        "006_farmacos_variantes",
+        include_str!("../../migrations/006_farmacos_variantes.sql"),
+    ),
 ];
 
 /// Abre (o crea) la base de datos en `db_path`, configura el pool y aplica las
@@ -238,9 +242,11 @@ mod tests {
         let paracetamol = farmacos_repo::crear(
             &pool,
             &FarmacoInput {
-                nombre: "Paracetamol".into(),
+                nombre: "Paracetamol 500 mg".into(),
+                nombre_base: Some("Paracetamol".into()),
                 concentracion_referencia: Some("500 mg".into()),
                 descripcion: None,
+                sinonimos: Some("Acetaminofén".into()),
                 activo: Some(true),
             },
         )
@@ -249,9 +255,11 @@ mod tests {
         let cafeina = farmacos_repo::crear(
             &pool,
             &FarmacoInput {
-                nombre: "Cafeína".into(),
+                nombre: "Cafeína 65 mg".into(),
+                nombre_base: Some("Cafeína".into()),
                 concentracion_referencia: Some("65 mg".into()),
                 descripcion: None,
+                sinonimos: None,
                 activo: Some(true),
             },
         )
@@ -290,9 +298,11 @@ mod tests {
             &pool,
             cafeina.id,
             &FarmacoInput {
-                nombre: "Cafeína".into(),
+                nombre: "Cafeína 65 mg".into(),
+                nombre_base: Some("Cafeína".into()),
                 concentracion_referencia: Some("65 mg".into()),
                 descripcion: None,
+                sinonimos: None,
                 activo: Some(false),
             },
         )
@@ -327,7 +337,7 @@ mod tests {
 
         let farmacos = farmacos_repo::listar(&pool, Some("para"), true).expect("listar");
         assert_eq!(farmacos.len(), 1);
-        assert_eq!(farmacos[0].nombre, "Paracetamol");
+        assert_eq!(farmacos[0].nombre, "Paracetamol 500 mg");
 
         let mut legado = medicamento_input();
         legado.nombre = "Solo legado".into();
@@ -336,6 +346,132 @@ mod tests {
         assert_eq!(legado.componentes.len(), 0);
         assert_eq!(legado.principio_activo.as_deref(), Some("Paracetamol"));
         assert_eq!(legado.concentracion.as_deref(), Some("500mg"));
+
+        drop(pool);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migracion_006_backfill_variantes() {
+        let conn = rusqlite::Connection::open_in_memory().expect("conexión en memoria");
+        conn.execute_batch(
+            "CREATE TABLE farmacos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nombre TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                concentracion_referencia TEXT,
+                descripcion TEXT,
+                activo INTEGER NOT NULL DEFAULT 1,
+                sync_status TEXT NOT NULL DEFAULT 'pendiente',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );",
+        )
+        .expect("crear tabla farmacos");
+        conn.execute(
+            "INSERT INTO farmacos (nombre, concentracion_referencia) VALUES ('Paracetamol', '500 mg')",
+            [],
+        )
+        .expect("insertar farmaco legacy");
+
+        conn.execute_batch(include_str!("../../migrations/006_farmacos_variantes.sql"))
+            .expect("aplicar migración 006");
+
+        let nombre: String = conn
+            .query_row("SELECT nombre FROM farmacos WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .expect("leer nombre");
+        let base: String = conn
+            .query_row("SELECT nombre_base FROM farmacos WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .expect("leer nombre_base");
+        let sinonimos: String = conn
+            .query_row("SELECT sinonimos FROM farmacos WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .expect("leer sinonimos");
+
+        assert_eq!(nombre, "Paracetamol 500 mg");
+        assert_eq!(base, "Paracetamol");
+        assert_eq!(sinonimos, "Acetaminofén");
+    }
+
+    #[test]
+    fn variantes_misma_base_y_sinonimos() {
+        let dir =
+            std::env::temp_dir().join(format!("farmacia_variantes_test_{}", uuid::Uuid::new_v4()));
+        let db_path = dir.join("test.db");
+        let pool = init(&db_path).expect("inicializar db");
+
+        let p500 = farmacos_repo::crear(
+            &pool,
+            &FarmacoInput {
+                nombre: "Paracetamol 500 mg".into(),
+                nombre_base: Some("Paracetamol".into()),
+                concentracion_referencia: Some("500 mg".into()),
+                descripcion: None,
+                sinonimos: Some("Acetaminofén".into()),
+                activo: Some(true),
+            },
+        )
+        .expect("crear paracetamol 500");
+
+        let p200 = farmacos_repo::crear(
+            &pool,
+            &FarmacoInput {
+                nombre: "Paracetamol 200 mg".into(),
+                nombre_base: Some("Paracetamol".into()),
+                concentracion_referencia: Some("200 mg".into()),
+                descripcion: None,
+                sinonimos: Some("Acetaminofén".into()),
+                activo: Some(true),
+            },
+        )
+        .expect("crear paracetamol 200");
+
+        assert_eq!(p500.nombre_base.as_deref(), Some("Paracetamol"));
+        assert_eq!(p500.sinonimos.as_deref(), Some("Acetaminofén"));
+        assert_ne!(p500.id, p200.id);
+
+        let mut input = medicamento_input();
+        input.nombre = "Paracetamol compuesto".into();
+        input.principio_activo = None;
+        input.concentracion = None;
+        input.componentes = vec![
+            ComponenteInput {
+                farmaco_id: p500.id,
+                concentracion: "500 mg".into(),
+            },
+            ComponenteInput {
+                farmaco_id: p200.id,
+                concentracion: "200 mg".into(),
+            },
+        ];
+
+        let med = inventario_repo::crear_medicamento(&pool, &input).expect("crear medicamento");
+        assert_eq!(med.componentes.len(), 2);
+        assert_eq!(med.principio_activo.as_deref(), Some("Paracetamol"));
+        assert_eq!(med.concentracion.as_deref(), Some("500 mg + 200 mg"));
+
+        let por_sinonimo =
+            farmacos_repo::listar(&pool, Some("Acetaminofén"), true).expect("buscar sinónimo");
+        assert_eq!(por_sinonimo.len(), 2);
+
+        let mut duplicado = medicamento_input();
+        duplicado.nombre = "Variante repetida".into();
+        duplicado.codigo_barras = None;
+        duplicado.componentes = vec![
+            ComponenteInput {
+                farmaco_id: p500.id,
+                concentracion: "500 mg".into(),
+            },
+            ComponenteInput {
+                farmaco_id: p500.id,
+                concentracion: "500 mg".into(),
+            },
+        ];
+        assert!(inventario_repo::crear_medicamento(&pool, &duplicado).is_err());
 
         drop(pool);
         let _ = std::fs::remove_dir_all(&dir);
